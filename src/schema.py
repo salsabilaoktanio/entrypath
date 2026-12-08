@@ -1,11 +1,15 @@
 COMMON_COLUMNS = [
-    "job_id", "title", "company", "location", "job_type",
-    "salary_raw", "date_posted", "description", "url",
-    "source", "scrape_date",
+    "job_id", "title", "company", "location", "country", "job_type",
+    "category", "salary_raw", "salary_min", "salary_max",
+    "salary_is_predicted", "date_posted", "description", "url",
+    "source", "search_term", "scrape_date",
 ]
 
-def to_common_schema(df_raw):
-    """Convert a raw Remotive DataFrame to the common schema."""
+def _finish(df):
+    # keep only the common columns; any column a source lacks is filled with empty values
+    return df.reindex(columns=COMMON_COLUMNS)
+
+def remotive_to_common(df_raw):
     out = df_raw.rename(columns={
         "id": "job_id",
         "company_name": "company",
@@ -13,4 +17,16 @@ def to_common_schema(df_raw):
         "salary": "salary_raw",
         "publication_date": "date_posted",
     })
-    return out[COMMON_COLUMNS]
+    return _finish(out)
+
+def adzuna_to_common(df_raw):
+    out = df_raw.rename(columns={
+        "id": "job_id",
+        "company.display_name": "company",
+        "location.display_name": "location",
+        "category.label": "category",
+        "contract_time": "job_type",
+        "created": "date_posted",
+        "redirect_url": "url",
+    })
+    return _finish(out)
