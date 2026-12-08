@@ -1,8 +1,10 @@
+import numpy as np
 COMMON_COLUMNS = [
     "job_id", "title", "company", "location", "country", "job_type",
     "category", "salary_raw", "salary_min", "salary_max",
     "salary_is_predicted", "date_posted", "description", "url",
     "source", "search_term", "scrape_date",
+    "industry", "sector", "company_size",
 ]
 
 def _finish(df):
@@ -29,4 +31,21 @@ def adzuna_to_common(df_raw):
         "created": "date_posted",
         "redirect_url": "url",
     })
+    return _finish(out)
+
+def kaggle_to_common(df_raw):
+    out = df_raw.replace({-1: np.nan, "-1": np.nan})   # Kaggle's "missing" marker
+    out = out.rename(columns={
+        "Job Title": "title",
+        "Company Name": "company",
+        "Location": "location",
+        "Salary Estimate": "salary_raw",
+        "Job Description": "description",
+        "Industry": "industry",
+        "Sector": "sector",
+        "Size": "company_size",
+    })
+    out["job_id"] = "kaggle_" + out.index.astype(str)
+    out["source"] = "kaggle"
+    out["country"] = "us"          # assumption: check that locations are US states
     return _finish(out)
