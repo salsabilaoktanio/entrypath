@@ -61,6 +61,20 @@ def main():
     df.loc[mask, "salary_min"] = parsed.str[0]
     df.loc[mask, "salary_max"] = parsed.str[1]
 
+    # 3b. Salary validation: remove values we can't trust
+    df.loc[df["source"] == "remotive", ["salary_min", "salary_max"]] = np.nan  # free text, only 14 rows
+    df["salary_min"] = df["salary_min"].replace(0, np.nan)                     # Adzuna uses 0 for "missing"
+
+    valid = (
+        df["salary_min"].between(10_000, 400_000)
+        & df["salary_max"].between(10_000, 400_000)
+        & (df["salary_min"] <= df["salary_max"])
+    )
+    had_any = df["salary_min"].notna() | df["salary_max"].notna()
+    print(f"Invalid salaries removed: {(had_any & ~valid).sum()}")
+    df.loc[~valid, ["salary_min", "salary_max"]] = np.nan
+    df["salary_mid"] = (df["salary_min"] + df["salary_max"]) / 2
+
     # 4. Salary currency and where the number came from
     df["salary_currency"] = df["country"].map({"gb": "GBP", "us": "USD"})
     df.loc[mask, "salary_currency"] = df.loc[mask, "salary_currency"].fillna("USD")
