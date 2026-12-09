@@ -9,18 +9,33 @@ DB_PATH = ROOT / "data" / "jobs.db"
 
 # Rules are checked in this order, and the first match wins.
 ROLE_RULES = [
-    ("data_engineer", r"data engineer|\betl\b|big data|data architect|analytics engineer|data platform|database engineer|data warehouse"),
-    ("data_scientist", r"data scien|machine learning|\bml\b|\bai\b|applied scientist|research scientist|statistician|deep learning|\bnlp\b|computer vision"),
-    ("bi_analyst", r"business intelligence|\bbi\b|reporting analyst|power bi|tableau|insights? analyst"),
-    ("business_analyst", r"business analyst|systems analyst"),
-    ("data_analyst", r"data analy|analytics|data associate|data specialist"),
+    ("data_engineer", r"data engineer|\betl\b|big data|data architect|analytics engineer|data platform|database engineer|data warehouse|data model|data integration|data pipeline"),
+    ("data_scientist", r"data scien|machine learning|\bml\b|\bai\b|applied scientist|research scientist|decision scientist|computer scientist|bioinformatics|statistician|deep learning|\bnlp\b|computer vision|quantitative (?:researcher|analyst)"),
+    ("bi_analyst", r"business intelligence|\bbi\b|reporting analyst|power bi|tableau|insights? analyst|data visuali[sz]ation"),
+    ("business_analyst", r"business (?:\w+ )?analyst|systems? analyst|business operations"),
+    ("data_analyst", r"\bdata\b|analytics"),
 ]
+GENERAL_ANALYST = r"analyst"
+
+# If a title is junk, fall back to the role we searched for
+SEARCH_TERM_ROLE = {
+    "businessanalyst": "business_analyst",
+    "dataanalyst": "data_analyst",
+    "juniordataanalyst": "data_analyst",
+    "dataengineer": "data_engineer",
+    "datascientist": "data_scientist",
+    "businessintelligence": "bi_analyst",
+}
+
+JUNK_TITLES = {"", "nan", "analyst", "scientist", "engineer", "location", "job description",
+               "responsibilities", "position type", "job summary"}
 
 
 def clean_title(title):
     """'Job Description\\nScrum Master\\nFocus on...' -> 'Scrum Master'. Drops (Remote) style brackets."""
     if not isinstance(title, str):
         return title
+    title = title.encode("ascii", "ignore").decode()   # drop garbled characters like â
     t = re.sub(r"^\s*job description\s*", "", title, flags=re.I)
     t = t.strip().split("\n")[0]                       # first line only
     t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", t)        # remove (...) and [...]
@@ -28,15 +43,29 @@ def clean_title(title):
     return t[:100]
 
 
-def assign_role(title):
+def role_from_search_term(search_term):
+    """'BusinessAnalyst raw' and 'business analyst' both become 'businessanalyst'."""
+    s = re.sub(r"[^a-z]", "", str(search_term).lower().replace("raw", ""))
+    return SEARCH_TERM_ROLE.get(s, "other")
+
+
+def is_junk_title(t):
+    """Titles that tell us nothing: description text, or one vague word."""
+    t = str(t).lower().strip()
+    return len(t) >= 80 or t in JUNK_TITLES or t.startswith("job summary")
+
+def assign_role(title, search_term=""):
     t = str(title).lower()
     if "data entry" in t:
         return "other"
+    if is_junk_title(t):
+        return role_from_search_term(search_term)
     for role, pattern in ROLE_RULES:
         if re.search(pattern, t):
             return role
+    if re.search(GENERAL_ANALYST, t):
+        return "general_analyst"
     return "other"
-
 
 def assign_seniority(title):
     t = str(title).lower()
@@ -56,9 +85,10 @@ def main():
     df = pd.read_sql("SELECT * FROM jobs_clean", conn)
 
     df["title_clean"] = df["title"].apply(clean_title)
-    df["role_group"] = df["title_clean"].apply(assign_role)
+    df["role_group"] = [assign_role(t, s) for t, s in zip(df["title_clean"], df["search_term"])]
     df["seniority"] = df["title_clean"].apply(assign_seniority)
-    df["is_data_role"] = df["role_group"] != "other"
+    df["is_data_role"] = ~df["role_group"].isin(["other", "general_analyst"])
+
 
     # Remote flag: Remotive is remote-only; otherwise look for the word in title/location
     text = (df["title"].fillna("") + " " + df["location"].fillna("")).str.lower()
