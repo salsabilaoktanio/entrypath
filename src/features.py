@@ -3,6 +3,7 @@ import sqlite3
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "jobs.db"
@@ -79,6 +80,16 @@ def assign_seniority(title):
         return "entry"
     return "unspecified"
 
+def min_years_experience(text):
+    """'3+ years of experience' -> 3. '0-2 years experience' -> 0. No mention -> NaN."""
+    if not isinstance(text, str):
+        return np.nan
+    pattern = r"(\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?)\b"
+    for m in re.finditer(pattern, text, flags=re.I):
+        window = text[max(0, m.start() - 60): m.end() + 80].lower()
+        if "experience" in window and int(m.group(1)) <= 15:
+            return int(m.group(1))
+    return np.nan
 
 def main():
     conn = sqlite3.connect(DB_PATH)
@@ -88,6 +99,7 @@ def main():
     df["role_group"] = [assign_role(t, s) for t, s in zip(df["title_clean"], df["search_term"])]
     df["seniority"] = df["title_clean"].apply(assign_seniority)
     df["is_data_role"] = ~df["role_group"].isin(["other", "general_analyst"])
+    df["min_years_exp"] = df["description"].apply(min_years_experience)
 
 
     # Remote flag: Remotive is remote-only; otherwise look for the word in title/location
@@ -100,6 +112,7 @@ def main():
     print(f"Saved {len(df)} rows to jobs_features")
     print("\nRole groups:\n", df["role_group"].value_counts().to_string())
     print("\nSeniority:\n", df["seniority"].value_counts().to_string())
+
 
 
 if __name__ == "__main__":
